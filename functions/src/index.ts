@@ -18,7 +18,8 @@ import {
   mayaSandboxPublicKey,
   mayaSandboxSecretKey,
 } from "./maya";
-import { performRefund } from "./refunds";
+import { listOwedRefunds as loadOwedRefunds, performRefund } from "./refunds";
+import { notifyUser } from "./notifications";
 import { checkBranchCapacity, parseDateTime, parseStoredTimestamp } from "./capacity";
 import { sendPushOnNewNotification, notifyBranchStaffOfNewBooking } from "./pushNotifications";
 import { getSwitchableBranches, moveBookingToBranch } from "./branchSwitch";
@@ -197,6 +198,37 @@ export const refundBookingFee = onCall({ secrets: ALL_MAYA_SECRETS }, async (req
     throw new HttpsError("failed-precondition", result.reason ?? "Refund could not be completed.");
   }
   return result;
+});
+
+// The refunds the customer is still waiting on, for the superadmin web app's Refunds page. Only
+// superadmins (the owners, who have Maya Business Manager access) may read it: supervisors can
+// cancel a booking but cannot send money back, so the list is not theirs.
+async function requireSuperadmin(uid: string | undefined): Promise<void> {
+  if (!uid) {
+    throw new HttpsError("unauthenticated", "Sign in required.");
+  }
+  const role = (await admin.database().ref(`users/${uid}/role`).get()).val();
+  if (role !== "superadmin") {
+    throw new HttpsError("permission-denied", "Superadmin role required.");
+  }
+}
+
+export const listOwedRefunds = onCall(async (request) => {
+  await requireSuperadmin(request.auth?.uid);
+  return { items: await loadOwedRefunds() };
+});
+
+// "Check refund" on the Refunds page. Runs performRefund again, which tries Maya once more and, if
+// the owners already refunded the payment in Business Manager, finds it REFUNDED and clears the
+// row. Unlike refundBookingFee it answers with the outcome instead of throwing, so the page can
+// say what happened.
+export const checkOwedRefund = onCall({ secrets: ALL_MAYA_SECRETS }, async (request) => {
+  await requireSuperadmin(request.auth?.uid);
+  const appointmentId = request.data?.appointmentId;
+  if (typeof appointmentId !== "string" || !appointmentId) {
+    throw new HttpsError("invalid-argument", "appointmentId is required.");
+  }
+  return await performRefund(appointmentId);
 });
 
 // Customer-facing pre-payment capacity check. Runs server-side because
@@ -426,14 +458,6 @@ function openHoursElapsedMs(fromMs: number, toMs: number, openHour: number, clos
   }
 
   return elapsedMs;
-}
-
-async function notifyUser(userId: string, branchId: string, payload: Record<string, unknown>): Promise<void> {
-  const db = admin.database();
-  await Promise.all([
-    db.ref(`Notifications/ByBranch/${branchId}/userNotifications/${userId}`).push(payload),
-    db.ref(`Notifications/ByUser/${userId}`).push(payload),
-  ]);
 }
 
 async function expireOnePendingBooking(

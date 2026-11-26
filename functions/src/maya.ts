@@ -111,6 +111,14 @@ export interface MayaPaymentRecord {
   status?: string;
   requestReferenceNumber?: string;
   amount?: number;
+  // Present on the /payments/v1 lookup (not on the checkout fallback). Maya sets them per payment:
+  // a same-day card payment is canVoid only (a refund is rejected with PY0072 until the cut-off),
+  // a Maya wallet payment allows both same-day, and after the cut-off only canRefund stays true.
+  canVoid?: boolean;
+  canRefund?: boolean;
+  // How the customer paid: "card", "maya-wallet" or "qrph" (seen in production on 2026-11-25).
+  // GCash was never paid in testing, so its type string is unconfirmed.
+  fundSource?: { type?: string };
 }
 
 // Authoritative status check - webhooks only carry an IP allowlist for "authenticity" (no HMAC signature
@@ -160,9 +168,10 @@ export interface RefundResult {
   rawStatus?: string;
 }
 
-// Endpoint and key scope are confirmed against the legacy sandbox merchant (a request reached
-// the refund validation and was rejected only for the amount field, see below). Refunds still
-// need to be enabled on the merchant account by Maya before they succeed in production.
+// Verified against production (new refund MID) on 2026-11-25: a full refund of a Maya wallet payment
+// returned 200 {id, status:"SUCCESS", payment}, after which the payment lookup reports REFUNDED and
+// a repeat refund is rejected with PY0048. Card payments cannot be refunded the same day (PY0072),
+// use voidMayaPayment for those - performRefund picks via canRefund/canVoid.
 export async function refundMayaPayment(
   secretKey: string,
   paymentId: string,
@@ -190,7 +199,37 @@ export async function refundMayaPayment(
   return { refundId: body?.id, rawStatus: body?.status };
 }
 
+export interface VoidResult {
+  voidId?: string;
+  rawStatus?: string;
+}
+
+// Same-day full reversal (verified in production 2026-11-25 on a card payment): 200
+// {id, status:"SUCCESS", voidAt, payment}, and the lookup then reports VOIDED with isPaid false.
+// Always the full amount - Maya has no partial void.
+export async function voidMayaPayment(secretKey: string, paymentId: string, reason: string): Promise<VoidResult> {
+  const response = await fetch(`${baseUrl()}/payments/v1/payments/${encodeURIComponent(paymentId)}/voids`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: basicAuthHeader(secretKey),
+    },
+    body: JSON.stringify({ reason }),
+  });
+  const body: any = await response.json().catch(() => null);
+  if (!response.ok) {
+    throw new Error(`Maya void failed (${response.status}): ${JSON.stringify(body)}`);
+  }
+  return { voidId: body?.id, rawStatus: body?.status };
+}
+
 export const MAYA_SUCCESS_STATUS = "PAYMENT_SUCCESS";
+// What the payment lookup reports once a refund went through (verified in production 2026-11-25:
+// PAYMENT_SUCCESS flips to REFUNDED, and a second refund is rejected with PY0048).
+export const MAYA_REFUNDED_STATUS = "REFUNDED";
+// Same for a void: the lookup flips PAYMENT_SUCCESS to VOIDED. Also in MAYA_TERMINAL_FAILURE_STATUSES
+// below, which is only about not treating a voided payment as paid.
+export const MAYA_VOIDED_STATUS = "VOIDED";
 export const MAYA_TERMINAL_FAILURE_STATUSES = [
   "PAYMENT_FAILED",
   "PAYMENT_EXPIRED",
