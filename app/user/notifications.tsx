@@ -14,7 +14,7 @@ interface Notification {
   body: string;
   appointmentId: string;
   date: string;
-  type: 'accepted' | 'completed' | 'cancelled';
+  type: 'accepted' | 'completed' | 'cancelled' | 'refund';
   read: boolean;
   createdAt: string;
 }
@@ -24,6 +24,7 @@ const TYPE_ICON: Record<string, keyof typeof Ionicons.glyphMap> = {
   accepted: 'calendar-outline',
   completed: 'sparkles-outline',
   cancelled: 'close-circle-outline',
+  refund: 'cash-outline',
 };
 
 function formatDate(isoString: string): string {

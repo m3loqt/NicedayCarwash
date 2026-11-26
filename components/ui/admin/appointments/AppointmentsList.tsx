@@ -10,7 +10,7 @@ import { BOOKING_FEE } from '@/lib/bookingFee';
 import { consumeClientRateLimit } from '@/lib/clientRateLimit';
 import { getFeeSplit } from '@/lib/feeSplit';
 import { formatPeso } from '@/lib/formatPeso';
-import { logError } from '@/lib/logger';
+import { logError, logWarn } from '@/lib/logger';
 import { Ionicons } from '@expo/vector-icons';
 import { get, onValue, push, ref, set, update } from 'firebase/database';
 import { getFunctions, httpsCallable } from 'firebase/functions';
@@ -490,6 +490,10 @@ export default function AppointmentsList({ activeTab, searchQuery }: Appointment
   const [cancelModalVisible, setCancelModalVisible] = useState(false);
   const [selectedCancelReason, setSelectedCancelReason] = useState<CancelReason | null>(null);
   const [bookingToCancel, setBookingToCancel] = useState<Booking | null>(null);
+  // The ref is the real guard (state updates land a render late, so a fast second tap would slip
+  // past it); the state only drives the button's disabled look.
+  const cancelInFlight = useRef(false);
+  const [isCancelling, setIsCancelling] = useState(false);
   // const [bookingToOngoing, setBookingToOngoing] = useState<Booking | null>(null);
   const [completeModalVisible, setCompleteModalVisible] = useState(false);
   const [bookingToComplete, setBookingToComplete] = useState<Booking | null>(null);
@@ -1508,8 +1512,11 @@ export default function AppointmentsList({ activeTab, searchQuery }: Appointment
 
   const handleFinishCancel = async () => {
     if (!bookingToCancel || !selectedCancelReason || !branchId) return;
+    if (cancelInFlight.current) return;
     if (!canRunAdminMutation('cancel-booking')) return;
 
+    cancelInFlight.current = true;
+    setIsCancelling(true);
     try {
       // Getting bay number before updating status (only exists if booking was already in ReservationsByBranch)
       const branchBookingRef = ref(
@@ -1618,32 +1625,62 @@ export default function AppointmentsList({ activeTab, searchQuery }: Appointment
       // Time slot status is admin-managed only — not modified by bookings
 
       // Cancellation is already committed above regardless of what happens below - a refund
-      // failure must never roll back the cancellation itself.
+      // failure must never roll back the cancellation itself. The modal closes now rather than
+      // after the refund call: that call can take several seconds (cold start plus two Maya
+      // requests) and an open modal over an already-vanished booking invites a second tap.
       const wasPaid = userBookingData?.isPaid ?? branchBookingData?.isPaid;
+      const cancelledAppointmentId = bookingToCancel.appointmentId;
+      handleCancelModalClose();
+      // The cancellation itself is done, so release the guard here: the refund below runs on its
+      // own and must not block cancelling a different booking in the meantime.
+      cancelInFlight.current = false;
+      setIsCancelling(false);
+
       let cancelOutcome = 'Appointment cancelled';
-      let refundNeedsManual = false;
+      let refundProblem: 'manual-source' | 'failed' | null = null;
       if (refundEligible && wasPaid) {
         try {
           await httpsCallable(getFunctions(), 'refundBookingFee')({
-            appointmentId: bookingToCancel.appointmentId,
+            appointmentId: cancelledAppointmentId,
           });
           cancelOutcome = 'Appointment cancelled and booking fee refunded';
         } catch (refundError) {
-          logError('AppointmentsList.handleFinishCancel', refundError, { context: 'Refund failed' });
-          refundNeedsManual = true;
+          // QR Ph and GCash payments cannot be reversed through Maya's API, so the server parks
+          // them for a manual refund and answers failed-precondition "manual-refund-required".
+          // That is an expected outcome, not a fault - keep it out of the error log.
+          if (refundError instanceof Error && refundError.message === 'manual-refund-required') {
+            logWarn('AppointmentsList.handleFinishCancel', 'Booking fee needs a manual refund', {
+              appointmentId: cancelledAppointmentId,
+            });
+            refundProblem = 'manual-source';
+          } else {
+            logError('AppointmentsList.handleFinishCancel', refundError, { context: 'Refund failed' });
+            refundProblem = 'failed';
+          }
         }
       }
 
-      if (refundNeedsManual) {
-        // Staff have something to do here, so this one stays a sheet and waits for a tap
-        alert('Refund needed', 'Appointment cancelled, but the booking fee refund needs to be processed manually.');
+      if (refundProblem === 'manual-source') {
+        // Supervisors have no Maya Business Manager access, only the owners do, so the next step
+        // is telling them. Staff have something to do here, so this stays a sheet and waits for a tap.
+        alert(
+          'Refund needed',
+          `Appointment cancelled. ${cancelledAppointmentId} was paid by QR Ph or GCash, which can't be refunded from the app. Please let the owners know so they can refund it through Maya.`
+        );
+      } else if (refundProblem === 'failed') {
+        alert(
+          'Refund needed',
+          `Appointment cancelled, but the booking fee for ${cancelledAppointmentId} could not be refunded automatically. Please let the owners know so they can refund it through Maya.`
+        );
       } else {
         showToast(cancelOutcome);
       }
-      handleCancelModalClose();
     } catch (error) {
       logError('AppointmentsList.handleConfirmCancelAppointment', error, { context: 'Error cancelling appointment' });
       alert('Error', 'Failed to cancel appointment');
+    } finally {
+      cancelInFlight.current = false;
+      setIsCancelling(false);
     }
   };
 
@@ -1885,6 +1922,7 @@ export default function AppointmentsList({ activeTab, searchQuery }: Appointment
         onReasonSelect={setSelectedCancelReason}
         onClose={handleCancelModalClose}
         onFinish={handleFinishCancel}
+        submitting={isCancelling}
       />
 
       {/* Complete Confirmation Modal */}

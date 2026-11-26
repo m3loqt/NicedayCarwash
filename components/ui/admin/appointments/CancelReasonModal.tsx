@@ -11,6 +11,8 @@ interface CancelReasonModalProps {
   onReasonSelect: (reason: CancelReason) => void;
   onClose: () => void;
   onFinish: () => void;
+  /** True while the cancellation is being saved, so a second tap can't send it twice. */
+  submitting?: boolean;
 }
 
 const REASONS: CancelReason[] = [
@@ -26,8 +28,10 @@ export default function CancelReasonModal({
   onReasonSelect,
   onClose,
   onFinish,
+  submitting = false,
 }: CancelReasonModalProps) {
   const insets = useSafeAreaInsets();
+  const canConfirm = !!selectedReason && !submitting;
   return (
     <Modal
       visible={visible}
@@ -92,17 +96,17 @@ export default function CancelReasonModal({
           <View className="px-5 pt-2" style={{ paddingBottom: insets.bottom + 40 }}>
             <AppButton
               className={`rounded-2xl py-4 items-center ${
-                selectedReason ? 'bg-[#F9EF08]' : 'bg-[#F5F5F5]'
+                canConfirm ? 'bg-[#F9EF08]' : 'bg-[#F5F5F5]'
               }`}
               onPress={onFinish}
-              disabled={!selectedReason}
+              disabled={!canConfirm}
             >
               <Text
                 className={`text-[14px] font-bold ${
-                  selectedReason ? 'text-[#1A1A1A]' : 'text-[#BDBDBD]'
+                  canConfirm ? 'text-[#1A1A1A]' : 'text-[#BDBDBD]'
                 }`}
               >
-                Confirm Cancellation
+                {submitting ? 'Cancelling' : 'Confirm Cancellation'}
               </Text>
             </AppButton>
           </View>
