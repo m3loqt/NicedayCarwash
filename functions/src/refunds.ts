@@ -37,7 +37,8 @@ function needsManualRefund(record: MayaPaymentRecord): boolean {
 
 // What the customer is told about their booking fee. The wording follows Maya's own timelines:
 // a Maya wallet refund is instant, a card takes 7 to 14 working days, and a QR Ph or GCash refund is
-// sent by hand (3 to 5 business days). Each notice is sent once per payment (see sendNoticeOnce).
+// sent by hand (Maya says 3 to 5 business days after the email; we tell the customer 4 to 6 to leave
+// room for the owners to send it). Each notice is sent once per payment (see sendNoticeOnce).
 type NoticeKind = "manual" | "refunded";
 type Notice = { title: string; body: string };
 
@@ -48,7 +49,7 @@ function feeLabel(amount: unknown, appointmentId: string): string {
 function manualNotice(amount: unknown, appointmentId: string): Notice {
   return {
     title: "Refund On Its Way",
-    body: `We're refunding your ${feeLabel(amount, appointmentId)} to the account you paid with. This usually takes 3 to 5 business days.`,
+    body: `We're refunding your ${feeLabel(amount, appointmentId)} to the account you paid with. It should arrive in 4 to 6 business days. Apologies for the inconvenience.`,
   };
 }
 
