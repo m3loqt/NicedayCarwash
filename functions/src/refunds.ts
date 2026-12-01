@@ -21,17 +21,17 @@ type Reversal = "refund" | "void";
 
 const REVERSAL_REASON = "Booking cancelled - branch caused";
 
-// QR Ph (and GCash, which rides the same rail) cannot be reversed through Maya's API as far as we
-// have seen: QRPh payments were rejected for a void (PY0045) and for a refund (PY0047), same day and
-// after the cut-off, while canVoid/canRefund said true. Those are refunded by hand in Maya Business
-// Manager. We still TRY the reversal first, since cancelling is the trigger for every payment method
-// (a rejected call moves no money, GCash was never tested, and Maya may enable QR Ph later); only
-// when it does not go through is the payment parked as manual_refund_required instead of
-// refund_failed. GCash's type string is unconfirmed (never paid in testing), hence both spellings.
+// Maya's tech team confirmed (2026-11-30, via the Nice Day x Maya chat) that the Void and Refund APIs
+// only work for card payments at T+1 and told us NOT to call either API for QR Ph and off-us e-wallet
+// payments. That matches what we saw: QRPh was rejected for a void (PY0045) and for a refund (PY0047),
+// same day and after the cut-off, while canVoid/canRefund said true. So a QR Ph or GCash payment is
+// never sent to the API: it is parked as manual_refund_required and the owners email
+// business.support@maya.ph (3 to 5 business days). GCash's exact type string is unconfirmed (never
+// paid in testing), so the type is compared with punctuation and case ignored ("GCash", "g-cash").
 const MANUAL_REFUND_SOURCES = new Set(["qrph", "gcash"]);
 
 function needsManualRefund(record: MayaPaymentRecord): boolean {
-  const type = record.fundSource?.type?.toLowerCase();
+  const type = record.fundSource?.type?.toLowerCase().replace(/[^a-z0-9]/g, "");
   return !!type && MANUAL_REFUND_SOURCES.has(type);
 }
 
@@ -99,8 +99,10 @@ function reversalSeenAtMaya(records: MayaPaymentRecord[]): Reversal | null {
 // Maya only lets us void (same-day cards), a void. Either way the payment ends up `refunded`, with
 // `reversalMethod` saying which one was used.
 //
-// A QR Ph or GCash payment is tried like any other, but when Maya rejects the reversal it parks as
-// `manual_refund_required` (reason `manual-refund-required`) until the owners refund it in Business Manager.
+// A QR Ph or GCash payment never reaches Maya's refund or void API (Maya asked us not to use them for
+// those). It parks as `manual_refund_required` (reason `manual-refund-required`), the customer is told
+// once, and the owners refund it by email to Maya. Re-running it later only reconciles: when Maya's
+// record shows REFUNDED the payment is marked refunded by hand.
 //
 // Safe to call again after a failure: a payment left at `refund_failed` is retried, and if Maya
 // already reversed it (the call went through but our response or database write was lost, or two
@@ -215,13 +217,14 @@ export async function performRefund(appointmentId: string): Promise<RefundOutcom
     await reservationRef.update({ refundStatus: "failed" });
   };
 
-  // Money is owed but only a person can send it back (Maya Business Manager). Written to both
-  // reservation copies, like markRefunded, so a branch-side view can pick it up.
+  // Money is owed but only a person can send it back (email to Maya). Written to both reservation
+  // copies, like markRefunded, so a branch-side view can pick it up. updatedAt is the "waiting since"
+  // time of the owed list, so it is only set when the payment is first parked, not on every re-check.
   const markManual = async (fundSourceType: string): Promise<void> => {
     await db.ref(`Payments/ByReference/${refKey}`).update({
       status: "manual_refund_required",
       fundSourceType,
-      updatedAt: admin.database.ServerValue.TIMESTAMP,
+      ...(wasManual ? {} : { updatedAt: admin.database.ServerValue.TIMESTAMP }),
     });
     await reservationRef.update({ refundStatus: "manual" });
     if (payment.branchId) {
@@ -252,29 +255,29 @@ export async function performRefund(appointmentId: string): Promise<RefundOutcom
     return { refunded: false, reason: "maya-payment-id-not-found" };
   }
 
-  // Where a reversal that did not happen parks the payment: QR Ph and GCash as a manual refund (the
-  // owners send it from Business Manager), everything else as a retryable refund_failed.
-  const parkUnreversed = async (failureReason: string): Promise<RefundOutcome> => {
-    if (needsManualRefund(succeeded)) {
-      const fundSourceType = succeeded.fundSource?.type ?? "unknown";
-      logger.warn("Manual refund required, Maya did not reverse this payment", { appointmentId, fundSourceType });
-      await markManual(fundSourceType);
-      return { refunded: false, reason: "manual-refund-required" };
-    }
-    await markFailed();
-    return { refunded: false, reason: failureReason };
-  };
+  // QR Ph and GCash: Maya says not to call the APIs for these, so park for a manual refund without
+  // calling them (the flags on the record are unreliable for them anyway).
+  if (needsManualRefund(succeeded)) {
+    const fundSourceType = succeeded.fundSource?.type ?? "unknown";
+    logger.warn("Manual refund required, QR Ph and GCash are not refunded through Maya's API", {
+      appointmentId,
+      fundSourceType,
+    });
+    await markManual(fundSourceType);
+    return { refunded: false, reason: "manual-refund-required" };
+  }
 
   const method = chooseReversal(succeeded);
   if (!method) {
     // Both flags false, e.g. a refund before the cut-off on a payment that can no longer be voided.
-    // Parked (refund_failed, or manual for QR Ph/GCash) so it shows as owed and can be retried.
+    // Parked as refund_failed so it shows as owed and can be retried.
     logger.warn("Maya allows neither a refund nor a void for this payment yet", {
       appointmentId,
       canRefund: succeeded.canRefund,
       canVoid: succeeded.canVoid,
     });
-    return parkUnreversed("maya-cannot-refund-or-void");
+    await markFailed();
+    return { refunded: false, reason: "maya-cannot-refund-or-void" };
   }
 
   try {
@@ -303,7 +306,8 @@ export async function performRefund(appointmentId: string): Promise<RefundOutcom
       return { refunded: true };
     }
 
-    return parkUnreversed("maya-refund-call-failed");
+    await markFailed();
+    return { refunded: false, reason: "maya-refund-call-failed" };
   }
 }
 
