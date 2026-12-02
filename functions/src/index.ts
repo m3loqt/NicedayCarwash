@@ -19,6 +19,7 @@ import {
   mayaSandboxSecretKey,
 } from "./maya";
 import { listOwedRefunds as loadOwedRefunds, performRefund } from "./refunds";
+import { deleteCustomerAccount } from "./accountDeletion";
 import { notifyUser } from "./notifications";
 import { checkBranchCapacity, parseDateTime, parseStoredTimestamp } from "./capacity";
 import { sendPushOnNewNotification, notifyBranchStaffOfNewBooking } from "./pushNotifications";
@@ -229,6 +230,34 @@ export const checkOwedRefund = onCall({ secrets: ALL_MAYA_SECRETS }, async (requ
     throw new HttpsError("invalid-argument", "appointmentId is required.");
   }
   return await performRefund(appointmentId);
+});
+
+// Permanently deletes the signed-in customer's own account (see accountDeletion.ts for what goes and
+// what is kept anonymously). The caller can only ever delete themselves: the uid comes from the
+// verified token, never from the request. A recent sign-in is required, which the app satisfies by
+// re-entering the password right before the call, so a stolen unlocked phone or an old session
+// cannot delete the account on its own.
+const DELETE_ACCOUNT_MAX_AUTH_AGE_SECONDS = 5 * 60;
+
+export const deleteMyAccount = onCall(async (request) => {
+  const uid = request.auth?.uid;
+  if (!uid) {
+    throw new HttpsError("unauthenticated", "Sign in required.");
+  }
+
+  const authTime = request.auth?.token?.auth_time;
+  if (typeof authTime !== "number" || Date.now() / 1000 - authTime > DELETE_ACCOUNT_MAX_AUTH_AGE_SECONDS) {
+    throw new HttpsError("failed-precondition", "recent-login-required");
+  }
+
+  const outcome = await deleteCustomerAccount(uid);
+  if (!outcome.deleted) {
+    if (outcome.reason === "not-a-customer") {
+      throw new HttpsError("permission-denied", "not-a-customer");
+    }
+    throw new HttpsError("failed-precondition", outcome.reason);
+  }
+  return { deleted: true };
 });
 
 // Customer-facing pre-payment capacity check. Runs server-side because

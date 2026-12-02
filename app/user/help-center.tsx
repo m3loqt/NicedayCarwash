@@ -22,7 +22,7 @@ const FAQ_ITEMS: { question: string; answer: string }[] = [
   {
     question: "Can I get a refund if I cancel or don't show up?",
     answer:
-      "Cancellations caused by the branch (such as washer unavailability or no bay capacity) are refund-eligible. If you arrive late or don't show up for your appointment, the booking fee is non-refundable.",
+      "Cancellations caused by the branch (such as washer unavailability or no bay capacity) are refund-eligible. If you arrive late or don't show up for your appointment, the booking fee is non-refundable. Refunds go back to the account you paid with. Card refunds can take 7 to 14 working days. GCash and QR Ph refunds are processed by hand and usually take 4 to 6 business days.",
   },
   {
     question: 'How long does a car wash take?',

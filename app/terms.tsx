@@ -35,7 +35,7 @@ export default function TermsScreen() {
         contentContainerStyle={{ paddingBottom: 40 }}
         showsVerticalScrollIndicator={false}
       >
-        <Text className="text-[12px] font-inter-regular tracking-tight text-[#999] mb-6">Last updated: July 2026</Text>
+        <Text className="text-[12px] font-inter-regular tracking-tight text-[#999] mb-6">Last updated: December 2026</Text>
 
         <Text className="text-[13px] font-inter-regular tracking-tight text-[#4A4A4A] leading-5 mb-6">
           Welcome to Niceday Carwash. These Terms and Conditions ("Terms") govern your access to
@@ -98,8 +98,12 @@ export default function TermsScreen() {
             'hours the branch is closed, to review and accept your booking. If the branch has not ' +
             'acted on your booking by then, or no later than thirty (30) minutes before your scheduled ' +
             'appointment time, whichever comes first, your booking will be automatically cancelled and ' +
-            'the booking fee refunded. Refund processing times may vary depending on your payment ' +
-            'provider.'}
+            'the booking fee refunded. How long a refund takes depends on how you paid. Maya wallet ' +
+            'payments are refunded automatically, and card refunds can take 7 to 14 working days to ' +
+            'reach your card, depending on your bank. Our payment partner does not refund GCash or ' +
+            'QR Ph payments automatically, so we refund these by hand: we file the refund request ' +
+            'with them, and the money usually reaches the account you paid from within four to six ' +
+            'business days, though it can take longer.'}
         </Section>
 
         <Section title="7. Vehicle Condition and Owner Responsibilities">
@@ -150,8 +154,8 @@ export default function TermsScreen() {
 
         <Section title="13. Termination">
           We may suspend or terminate your access to the Service at any time if we believe you have
-          violated these Terms. You may also stop using the Service and request account deletion at
-          any time by contacting us through the channels below.
+          violated these Terms. You may also stop using the Service and delete your account at any
+          time from the Profile tab of the app, or by contacting us through the channels below.
         </Section>
 
         <Section title="14. Governing Law">

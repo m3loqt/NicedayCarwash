@@ -1,5 +1,7 @@
 import SignOutModal from '@/components/ui/SignOutModal';
+import DeleteAccountModal from '@/components/ui/user/DeleteAccountModal';
 import { useAlert } from '@/hooks/use-alert';
+import { logError } from '@/lib/logger';
 import { useTabBarClearance } from '@/hooks/use-tab-bar-height';
 import { registerForPushNotificationsAsync } from '@/lib/pushNotifications';
 import { Ionicons } from '@expo/vector-icons';
@@ -7,6 +9,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
 import * as Notifications from 'expo-notifications';
 import { router } from 'expo-router';
+import { EmailAuthProvider, reauthenticateWithCredential } from 'firebase/auth';
+import { getFunctions, httpsCallable } from 'firebase/functions';
 import { useCallback, useEffect, useState } from 'react';
 import { AppButton } from '@/components/ui/common/AppButton';
 import { Linking, Platform, ScrollView, StatusBar, Switch, Text, View } from 'react-native';
@@ -67,6 +71,7 @@ export default function UserProfileScreen() {
   const topPadding = Platform.OS === 'android' ? Math.max(insets.top, StatusBar.currentHeight ?? 0) : insets.top;
   const [signOutModalVisible, setSignOutModalVisible] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
+  const [deleteModalVisible, setDeleteModalVisible] = useState(false);
   const [notificationsGranted, setNotificationsGranted] = useState<boolean | null>(null);
 
   const refreshPermissionStatus = useCallback(async () => {
@@ -113,6 +118,59 @@ export default function UserProfileScreen() {
       setSigningOut(false);
       setSignOutModalVisible(false);
     }
+  };
+
+  // Returns the message to show in the sheet when deleting fails, or null once the account is gone.
+  const handleDeleteAccount = async (password: string): Promise<string | null> => {
+    const user = auth.currentUser;
+    if (!user || !user.email) {
+      return "We couldn't verify your account. Please sign in again and try once more.";
+    }
+    if (!user.providerData.some((provider) => provider.providerId === 'password')) {
+      return 'This account signs in with Google, so it needs to be deleted by contacting us.';
+    }
+
+    // Firebase only lets an account be deleted after a fresh sign-in, and the server checks the same.
+    try {
+      await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, password));
+    } catch (error: any) {
+      if (error?.code === 'auth/too-many-requests') {
+        return 'Too many attempts. Please wait a moment and try again.';
+      }
+      if (error?.code === 'auth/wrong-password' || error?.code === 'auth/invalid-credential') {
+        return "That password doesn't match. Please try again.";
+      }
+      logError('Profile.deleteAccount.reauth', error, { context: 'Re-authentication failed' });
+      return "We couldn't confirm your password right now. Please try again.";
+    }
+
+    try {
+      await user.getIdToken(true);
+      await httpsCallable(getFunctions(), 'deleteMyAccount')();
+    } catch (error: any) {
+      // The server explains why it refused in the error message.
+      if (error?.message === 'active-booking') {
+        return "You still have a booking in progress. Once it's done or cancelled, you can delete your account.";
+      }
+      if (error?.message === 'refund-pending') {
+        return "A refund for one of your bookings is still being processed. You can delete your account once it's settled.";
+      }
+      logError('Profile.deleteAccount.call', error, { context: 'Account deletion failed' });
+      return "We couldn't delete your account right now. Please try again.";
+    }
+
+    // The account is gone on the server. Clear this phone the same way signing out does.
+    try {
+      const hasSeenOnboarding = await AsyncStorage.getItem('hasSeenOnboarding');
+      await auth.signOut().catch(() => {});
+      await AsyncStorage.clear();
+      if (hasSeenOnboarding === 'true') {
+        await AsyncStorage.setItem('hasSeenOnboarding', 'true');
+      }
+    } finally {
+      router.replace('/');
+    }
+    return null;
   };
 
   const handleSignOutPress = () => {
@@ -199,6 +257,18 @@ export default function UserProfileScreen() {
               <Ionicons name="chevron-forward" size={16} color="#BDBDBD" />
             </AppButton>
 
+            {/* Delete account */}
+            <AppButton
+              className="bg-white rounded-2xl px-5 py-5 flex-row items-center justify-between mt-3"
+              onPress={() => setDeleteModalVisible(true)}
+            >
+              <View className="flex-row items-center">
+                <Ionicons name="trash-outline" size={18} color="#DC2626" />
+                <Text className="text-[15px] font-inter-medium tracking-tight text-[#DC2626] ml-3">Delete account</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={16} color="#BDBDBD" />
+            </AppButton>
+
             <Text className="text-center text-[11px] text-[#BDBDBD] mt-4">
               App version {Constants.expoConfig?.version ?? '1.0.0'}
             </Text>
@@ -210,6 +280,11 @@ export default function UserProfileScreen() {
           onClose={() => setSignOutModalVisible(false)}
           onConfirm={handleSignOutConfirm}
           loading={signingOut}
+        />
+        <DeleteAccountModal
+          visible={deleteModalVisible}
+          onClose={() => setDeleteModalVisible(false)}
+          onConfirm={handleDeleteAccount}
         />
         {AlertComponent}
       </View>

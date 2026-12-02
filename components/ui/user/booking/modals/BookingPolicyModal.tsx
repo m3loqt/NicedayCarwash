@@ -12,6 +12,7 @@ const getRules = (fee: string): string[] => [
   `Pay the ${fee} booking fee within 15 minutes to hold your slot.`,
   'The branch confirms your booking after you pay.',
   `The ${fee} is refunded if the branch can't honor your booking.`,
+  'GCash and QR Ph refunds are processed by hand and usually take 4 to 6 business days.',
   'No refund for no shows, or for arriving late without telling the branch.',
 ];
 

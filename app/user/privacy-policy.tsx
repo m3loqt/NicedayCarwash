@@ -35,7 +35,7 @@ export default function PrivacyPolicyScreen() {
         contentContainerStyle={{ paddingBottom: 40 }}
         showsVerticalScrollIndicator={false}
       >
-        <Text className="text-[12px] font-inter-regular tracking-tight text-[#999] mb-6">Last updated: July 2026</Text>
+        <Text className="text-[12px] font-inter-regular tracking-tight text-[#999] mb-6">Last updated: December 2026</Text>
 
         <Text className="text-[13px] font-inter-regular tracking-tight text-[#4A4A4A] leading-5 mb-6">
           Niceday Carwash ("we", "us", or "our") respects your privacy. This Privacy Policy
@@ -86,13 +86,17 @@ export default function PrivacyPolicyScreen() {
 
         <Section title="7. Data Retention and Security">
           We retain your account and booking information for as long as your account is active or
-          as needed to comply with legal and business requirements. We apply reasonable technical
-          and organizational measures to protect your information, but no method of transmission
-          or storage is completely secure.
+          as needed to comply with legal and business requirements. When you delete your account,
+          we permanently delete your profile, saved vehicles, bookings and notifications. We keep
+          booking and payment records for our accounts and legal requirements, but we first remove
+          your name, contact details, vehicle plate number and any other detail that links them to
+          you. We apply reasonable technical and organizational measures to protect your
+          information, but no method of transmission or storage is completely secure.
         </Section>
 
         <Section title="8. Your Choices and Rights">
-          You may review and update your profile information at any time from the app. You may
+          You may review and update your profile information at any time from the app. You can
+          delete your account at any time from the Profile tab by choosing Delete account. You may
           also request access to, correction of, or deletion of your personal information by
           contacting us through the channels below, subject to any legal retention requirements.
         </Section>
