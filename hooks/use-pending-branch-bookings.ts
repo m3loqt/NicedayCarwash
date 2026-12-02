@@ -84,6 +84,10 @@ export function usePendingBranchBookings() {
         );
       });
 
+      // Entries that dropped off the index (accepted, cancelled or expired elsewhere) must be
+      // recomputed out of the list right away. Without this the removed booking stayed in
+      // `items` until some other booking happened to change, which left a ghost count on the
+      // Pending tab badge after a cancel. AppointmentsList does the same recompute.
       Object.keys(bookingUnsubscribes).forEach((id) => {
         if (!currentIds.has(id)) {
           bookingUnsubscribes[id]();
@@ -91,6 +95,7 @@ export function usePendingBranchBookings() {
           delete bookingData[id];
         }
       });
+      recompute();
     });
 
     return () => {

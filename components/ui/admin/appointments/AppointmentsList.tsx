@@ -1628,7 +1628,12 @@ export default function AppointmentsList({ activeTab, searchQuery }: Appointment
       // failure must never roll back the cancellation itself. The modal closes now rather than
       // after the refund call: that call can take several seconds (cold start plus two Maya
       // requests) and an open modal over an already-vanished booking invites a second tap.
-      const wasPaid = userBookingData?.isPaid ?? branchBookingData?.isPaid;
+      // isPaid flips to false the moment staff accept a booking, so on a confirmed or ongoing
+      // booking it can't say whether the booking fee was paid, and a cancel from those tabs used
+      // to skip the refund entirely. mayaPaymentId and paidAt are written by the payment webhook
+      // and survive the accept. The server still checks the payment record before any money moves.
+      const feePaid = (booking: any) => !!booking && (booking.isPaid === true || !!booking.mayaPaymentId || !!booking.paidAt);
+      const wasPaid = feePaid(userBookingData) || feePaid(branchBookingData);
       const cancelledAppointmentId = bookingToCancel.appointmentId;
       handleCancelModalClose();
       // The cancellation itself is done, so release the guard here: the refund below runs on its
