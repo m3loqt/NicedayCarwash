@@ -29,8 +29,14 @@
       "googleServicesFile": "./google-services.json",
       "permissions": [
         "android.permission.ACCESS_COARSE_LOCATION",
-        "android.permission.ACCESS_FINE_LOCATION",
-        "android.permission.RECORD_AUDIO"
+        "android.permission.ACCESS_FINE_LOCATION"
+      ],
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.CAMERA",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.SYSTEM_ALERT_WINDOW"
       ],
       "intentFilters": [
         {
@@ -67,13 +73,6 @@
         "expo-location",
         {
           "locationAlwaysAndWhenInUsePermission": "Allow NicedayCarwash to use your location to show nearby branches."
-        }
-      ],
-      [
-        "expo-image-picker",
-        {
-          "photosPermission": "Allow NicedayCarwash to access your photos to set your profile picture.",
-          "cameraPermission": "Allow NicedayCarwash to use the camera for your profile picture."
         }
       ],
       [
